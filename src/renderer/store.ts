@@ -100,6 +100,7 @@ interface BlockoutState {
   newProject(folder: string, name: string): void
   loadFromJson(folder: string, json: string): boolean
   markSaved(): void
+  setProjectFolder(folder: string): void
 
   /* --- navigation --- */
   setMode(mode: Mode): void
@@ -308,6 +309,7 @@ export const useStore = create<BlockoutState>((set, get) => ({
   },
 
   markSaved: () => set({ dirty: false }),
+  setProjectFolder: (folder) => set({ projectFolder: folder }),
 
   setMode(mode) {
     // Mode switches remount the viewport and scene/shot switches rebuild the

@@ -11,9 +11,17 @@ import { mkdir, readFile, writeFile, copyFile, stat, rm } from 'fs/promises'
 import { join, dirname, basename, extname, resolve, sep } from 'path'
 import { registerPresetsIpc } from './presets'
 import { startControlServer } from './control'
+import {
+  createProjectAt,
+  ensureExportDir,
+  listExportFiles,
+  prepareSaveFolder,
+  resolveOpenProjectAt
+} from './headless-project'
 import { friendlyFfmpegError, resolveFfmpeg, terminateProcessTree } from './ffmpeg'
 import { sanitizeName } from '../engine/strings'
 import { ffmpegConcatEntry, normalizeProjectRelativePath } from '../shared/portable-paths'
+import type { CreateProjectSpec } from '../shared/project-paths'
 import { DISTRIBUTION } from '../shared/distribution'
 // Inlined at build time — app.getVersion() reports Electron's own version
 // when launched unpackaged (e2e runs `electron out/main/index.js`).
@@ -113,6 +121,26 @@ ipcMain.handle('dialog:pickFile', async (_e, filters: { name: string; extensions
   const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters })
   if (result.canceled || result.filePaths.length === 0) return null
   return result.filePaths[0]
+})
+
+ipcMain.handle('project:createAt', async (_e, spec: CreateProjectSpec) => {
+  return createProjectAt(spec ?? {})
+})
+
+ipcMain.handle('project:resolveOpen', async (_e, path: string) => {
+  return resolveOpenProjectAt(path)
+})
+
+ipcMain.handle('project:prepareSaveFolder', async (_e, path: string) => {
+  return prepareSaveFolder(path)
+})
+
+ipcMain.handle('export:ensureDir', async (_e, dir: string) => {
+  return ensureExportDir(dir)
+})
+
+ipcMain.handle('export:listFiles', async (_e, dir: string) => {
+  return listExportFiles(dir)
 })
 
 ipcMain.handle('project:save', async (_e, folder: string, json: string) => {

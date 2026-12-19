@@ -84,10 +84,15 @@ No `env`, no headers, no URL — the bridge discovers the running app on its own
 
 ## Tools
 
-33 tools. Coordinates are in **meters**: `+X` right, `−Z` forward/away from the default camera; **heading 0 faces −Z**; `rotationDeg` / `panDeg` are clockwise seen from above; `tiltDeg` is positive up. Focal lengths are mm on Super 35 (24 wide, 35 normal, 50–85 tight).
+38 tools. Coordinates are in **meters**: `+X` right, `−Z` forward/away from the default camera; **heading 0 faces −Z**; `rotationDeg` / `panDeg` are clockwise seen from above; `tiltDeg` is positive up. Focal lengths are mm on Super 35 (24 wide, 35 normal, 50–85 tight).
 
 | Tool | Params | Does |
 |---|---|---|
+| `create_project` | `path?` or `dir`+`name` | Create a `.blockout` project on disk and open it, bypassing the save dialog. Works from the Welcome screen. |
+| `open_project` | `path` | Open an existing `.blockout` folder, bypassing the open dialog. Works from the Welcome screen. Returns shot ids/names. |
+| `save_project` | `path?` | Save the current project (optional Save As). Clears dirty state. |
+| `select_shot` | `shotId?` / `name?` | Switch the active shot by id or case-insensitive name. |
+| `export_shot` | `shotId?`, `name?`, `outputDir?`, `includeVideo?`, `includeDepth?`, `includeStills?`, `includePrompt?`, `profileId?`, `resolution?`, `labels?` | Run the Deliver export headlessly and wait. Depth defaults on. Returns absolute paths (`files`, `videoPath`, `depthVideoPath`, `promptPath`). |
 | `get_state` | — | **Call first.** Project / scene / active-shot summary: placed entities (id, asset, label, position) and the actor + camera marks on the timeline. |
 | `list_assets` | `category?` | The placeable asset catalog (people, animals, vehicles, furniture, environment kits, primitives). Filter by category. |
 | `add_entity` | `assetId, x, z, label?, rotationDeg?` | Place an entity on the ground. Returns the new id. |
@@ -129,7 +134,11 @@ No `env`, no headers, no URL — the bridge discovers the running app on its own
 Launch the app first (`npm run dev`), then have the agent run:
 
 ```jsonc
-// 1. Orient — always start here.
+// 0. Unattended start — create or open a project from the Welcome screen.
+create_project { "path": "/tmp/MyFilm.blockout" }
+// → { ok: true, data: { ok: true, path: "/tmp/MyFilm.blockout", projectName: "MyFilm" } }
+
+// 1. Orient — always start here once a project is open.
 get_state {}
 // → { project, scene: { entities: [], marks: [] }, shot: {...} }
 
@@ -151,7 +160,7 @@ set_time { "t": 2.5 }
 screenshot {}                                // returns a PNG of the viewport
 ```
 
-From here the agent can `set_shot` the aspect/duration, drop `add_actor_mark`s to refine blocking, or `apply_framing` for coverage — then you switch to **Deliver** in the UI and export the package.
+From here the agent can `set_shot` the aspect/duration, drop `add_actor_mark`s to refine blocking, or `apply_framing` for coverage — then `save_project` and `export_shot` to write the motion-reference package (clean + depth MP4s) without touching Deliver.
 
 ---
 

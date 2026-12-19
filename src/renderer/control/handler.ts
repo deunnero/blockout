@@ -7,13 +7,15 @@
  * does is undoable, autosaved, and visible live.
  */
 
-import { useStore } from '../store'
+import { useStore, currentProjectJson } from '../store'
 import { ASSET_CATALOG, assetSpec } from '@engine/assets'
 import { createActorMark, createCameraMark } from '@engine/schema'
 import { newId } from '@engine/ids'
-import { renderStillPngForTest } from '../export/exporter'
+import { sanitizeName } from '@engine/strings'
+import { exportShot, renderStillPngForTest, type ExportResolution } from '../export/exporter'
 import { getSceneManager } from '../export/scene-access'
-import type { AspectId, GaitId } from '@engine/types'
+import { defaultExportDir, exportStamp } from '../../shared/project-paths'
+import type { AspectId, GaitId, Shot } from '@engine/types'
 import type { ChoreoKind, FormationId, RoutineSpec } from '@engine/choreography'
 import type { FramingKind } from '../bus'
 
@@ -42,6 +44,70 @@ function requireDoc(): void {
   if (!useStore.getState().doc) {
     throw new Error('No project open — create or open a project in the app first.')
   }
+}
+
+async function waitForSceneManager(timeoutMs = 15_000): Promise<void> {
+  const start = Date.now()
+  while (!getSceneManager()) {
+    if (Date.now() - start > timeoutMs) {
+      throw new Error('Viewport not ready yet — try again in a moment.')
+    }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
+function allShots(): { sceneId: string; shot: Shot }[] {
+  const doc = useStore.getState().doc
+  if (!doc) return []
+  const out: { sceneId: string; shot: Shot }[] = []
+  for (const scene of doc.scenes) {
+    for (const shot of [...scene.shots, ...(scene.drafts ?? [])]) {
+      out.push({ sceneId: scene.id, shot })
+    }
+  }
+  return out
+}
+
+function findShot(shotId?: string, name?: string): { sceneId: string; shot: Shot } {
+  const shots = allShots()
+  if (shotId) {
+    const hit = shots.find((s) => s.shot.id === shotId)
+    if (!hit) throw new Error(`No shot "${shotId}" — call get_state or open_project for shot ids.`)
+    return hit
+  }
+  if (name) {
+    const needle = name.toLowerCase()
+    const hit = shots.find((s) => s.shot.name.toLowerCase() === needle)
+    if (!hit) throw new Error(`No shot named "${name}".`)
+    return hit
+  }
+  throw new Error('shotId or name is required.')
+}
+
+function activateShot(sceneId: string, shotId: string): void {
+  const s = useStore.getState()
+  if (s.exportProgress.running) throw new Error('Cannot switch shots while an export is running.')
+  if (s.sceneId !== sceneId) s.selectScene(sceneId)
+  s.selectShot(shotId)
+}
+
+async function loadProjectFolder(folder: string): Promise<void> {
+  const s = useStore.getState()
+  const { json, backupJson, backupNewer } = await window.blockout.loadProject(folder)
+  if (!json && !backupJson) throw new Error('No project.json found in that folder.')
+  if (backupNewer && backupJson && s.loadFromJson(folder, backupJson)) return
+  if (json && s.loadFromJson(folder, json)) return
+  if (backupJson && s.loadFromJson(folder, backupJson)) return
+  throw new Error('Could not open project.')
+}
+
+function listedShots(): { id: string; name: string }[] {
+  return allShots().map(({ shot }) => ({ id: shot.id, name: shot.name }))
+}
+
+function ipcError(e: unknown): Error {
+  const msg = e instanceof Error ? e.message : String(e)
+  return new Error(msg.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
 }
 
 function summary(): unknown {
@@ -144,6 +210,129 @@ function routineSpecFromParams(params: Params): RoutineSpec {
 async function execute(action: string, params: Params): Promise<unknown> {
   const s = useStore.getState()
   switch (action) {
+    case 'create_project': {
+      const path = str(params, 'path')
+      const dir = str(params, 'dir')
+      const name = str(params, 'name')
+      const created = await window.blockout.createProjectAt({ path, dir, name }).catch((e) => {
+        throw ipcError(e)
+      })
+      s.newProject(created.folder, created.name)
+      const json = currentProjectJson()
+      if (json) await window.blockout.saveProject(created.folder, json)
+      useStore.getState().markSaved()
+      await waitForSceneManager()
+      return { ok: true, path: created.folder, projectName: created.name }
+    }
+
+    case 'open_project': {
+      const path = str(params, 'path') ?? ''
+      if (!path) throw new Error('path is required.')
+      const { folder } = await window.blockout.resolveOpenProject(path).catch((e) => {
+        throw ipcError(e)
+      })
+      await loadProjectFolder(folder)
+      await waitForSceneManager()
+      const doc = useStore.getState().doc
+      return {
+        ok: true,
+        path: folder,
+        projectName: doc?.name ?? '',
+        shots: listedShots()
+      }
+    }
+
+    case 'save_project': {
+      requireDoc()
+      const requested = str(params, 'path')
+      let folder = useStore.getState().projectFolder
+      if (requested) {
+        const prepared = await window.blockout.prepareSaveFolder(requested).catch((e) => {
+          throw ipcError(e)
+        })
+        folder = prepared.folder
+        useStore.getState().setProjectFolder(folder)
+      }
+      if (!folder) throw new Error('No project folder — save the project first.')
+      const json = currentProjectJson()
+      if (!json) throw new Error('No project open — create or open a project in the app first.')
+      await window.blockout.saveProject(folder, json)
+      useStore.getState().markSaved()
+      return { ok: true, path: folder }
+    }
+
+    case 'select_shot': {
+      requireDoc()
+      const hit = findShot(str(params, 'shotId'), str(params, 'name'))
+      activateShot(hit.sceneId, hit.shot.id)
+      return { ok: true, shotId: hit.shot.id, name: hit.shot.name }
+    }
+
+    case 'export_shot': {
+      requireDoc()
+      const shotId = str(params, 'shotId')
+      const shotName = str(params, 'name')
+      if (shotId || shotName) {
+        const hit = findShot(shotId, shotName)
+        activateShot(hit.sceneId, hit.shot.id)
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      await waitForSceneManager()
+      const st = useStore.getState()
+      const shot = st.shot()
+      const folder = st.projectFolder
+      if (!shot || !folder) throw new Error('No shot selected.')
+      const includeVideo = bool(params, 'includeVideo') ?? true
+      const includeDepth = bool(params, 'includeDepth') ?? true
+      const includeNormal = bool(params, 'includeNormal') ?? false
+      const includeStills = bool(params, 'includeStills') ?? true
+      const includePrompt = bool(params, 'includePrompt') ?? true
+      const profileId = str(params, 'profileId') ?? st.doc?.settings.defaultProfileId ?? 'seedance-2'
+      const labelsRaw = str(params, 'labels')
+      const labels: 'on' | 'stillsOnly' | 'off' =
+        labelsRaw === 'on' || labelsRaw === 'off' || labelsRaw === 'stillsOnly' ? labelsRaw : 'stillsOnly'
+      const resolutionRaw = str(params, 'resolution')
+      const resolution: ExportResolution =
+        resolutionRaw === '720p' || resolutionRaw === '1080p' || resolutionRaw === 'auto'
+          ? resolutionRaw
+          : 'auto'
+      let outputDir = str(params, 'outputDir')
+      if (outputDir) {
+        outputDir = await window.blockout.ensureExportDir(outputDir).catch((e) => {
+          throw ipcError(e)
+        })
+      } else {
+        outputDir = defaultExportDir(folder, sanitizeName(shot.name), exportStamp())
+        outputDir = await window.blockout.ensureExportDir(outputDir).catch((e) => {
+          throw ipcError(e)
+        })
+      }
+      const res = await exportShot({
+        profileId,
+        passes: { clean: includeVideo, depth: includeDepth, normal: includeNormal },
+        labels,
+        resolution,
+        outputDir,
+        includeStills,
+        includePrompt
+      })
+      if (!res.ok) throw new Error(res.error ?? 'Export failed.')
+      const files = await window.blockout.listExportFiles(outputDir)
+      const videoPath = files.find((f) => f.endsWith('_reference.mp4'))
+      const depthVideoPath = files.find((f) => f.endsWith('_depth.mp4'))
+      const promptPath = files.find((f) => /(?:^|[\\/])prompt\.txt$/.test(f))
+      return {
+        ok: true,
+        shotId: shot.id,
+        shotName: shot.name,
+        outputDir,
+        files,
+        ...(videoPath ? { videoPath } : {}),
+        ...(depthVideoPath ? { depthVideoPath } : {}),
+        ...(promptPath ? { promptPath } : {})
+      }
+    }
+
     case 'get_state':
       requireDoc()
       return summary()

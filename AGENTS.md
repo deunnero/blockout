@@ -104,6 +104,11 @@ claude mcp add blockout -- node /ABSOLUTE/PATH/TO/blockout/mcp/blockout-mcp.mjs
 
 | Tool | Params | Does |
 |---|---|---|
+| `create_project` | `path?` or `dir`+`name` | Create and open a `.blockout` project without a file dialog (works from Welcome) |
+| `open_project` | `path` | Open an existing `.blockout` folder without a file dialog (works from Welcome) |
+| `save_project` | `path?` | Save the open project (optional Save As path); clears dirty state |
+| `select_shot` | `shotId?` / `name?` | Switch the active shot by id, or by case-insensitive name |
+| `export_shot` | `shotId?`, `name?`, `outputDir?`, `includeDepth?`, `includeVideo?`, `includeStills?`, `includePrompt?`, profile/format opts | Headless Deliver export; returns absolute file paths. Depth pass defaults on. |
 | `get_state` | — | Project/scene/shot summary incl. entity + mark listings (call first) |
 | `list_assets` | `category?` | The placeable asset catalog |
 | `add_entity` | `assetId, x, z, label?, rotationDeg?` | Place something |

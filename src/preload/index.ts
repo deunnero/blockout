@@ -19,6 +19,11 @@ export interface BlockoutAPI {
   newProjectDialog(): Promise<{ folder: string; name: string } | null>
   openProjectDialog(): Promise<string | null>
   pickFile(filters: { name: string; extensions: string[] }[]): Promise<string | null>
+  createProjectAt(spec: { path?: string; dir?: string; name?: string }): Promise<{ folder: string; name: string }>
+  resolveOpenProject(path: string): Promise<{ folder: string }>
+  prepareSaveFolder(path: string): Promise<{ folder: string }>
+  ensureExportDir(dir: string): Promise<string>
+  listExportFiles(dir: string): Promise<string[]>
   saveProject(folder: string, json: string): Promise<boolean>
   saveBackup(folder: string, json: string): Promise<boolean>
   loadProject(folder: string): Promise<{
@@ -98,6 +103,11 @@ const api: BlockoutAPI = {
   newProjectDialog: () => ipcRenderer.invoke('dialog:newProject'),
   openProjectDialog: () => ipcRenderer.invoke('dialog:openProject'),
   pickFile: (filters) => ipcRenderer.invoke('dialog:pickFile', filters),
+  createProjectAt: (spec) => ipcRenderer.invoke('project:createAt', spec),
+  resolveOpenProject: (path) => ipcRenderer.invoke('project:resolveOpen', path),
+  prepareSaveFolder: (path) => ipcRenderer.invoke('project:prepareSaveFolder', path),
+  ensureExportDir: (dir) => ipcRenderer.invoke('export:ensureDir', dir),
+  listExportFiles: (dir) => ipcRenderer.invoke('export:listFiles', dir),
   saveProject: (folder, json) => ipcRenderer.invoke('project:save', folder, json),
   saveBackup: (folder, json) => ipcRenderer.invoke('project:saveBackup', folder, json),
   loadProject: (folder) => ipcRenderer.invoke('project:load', folder),

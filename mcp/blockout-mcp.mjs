@@ -14,6 +14,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import http from 'node:http'
 
 function configDir() {
   if (process.env.BLOCKOUT_CONFIG_DIR?.trim()) return process.env.BLOCKOUT_CONFIG_DIR.trim()
@@ -42,6 +43,80 @@ const PROTOCOL_VERSION = '2024-11-05'
 // Each tool name maps to a control action of the SAME name; the tool's input
 // object is passed through verbatim as that action's params.
 const TOOLS = [
+  {
+    name: 'create_project',
+    description:
+      'Create a fresh .blockout project on disk and open it in the app, bypassing the GUI save dialog. Works from the Welcome screen with no project open. Pass path (a .blockout folder, or a bare name that gets .blockout appended) or dir+name. Parent directories are created as needed. Returns { ok, path, projectName }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Absolute project path. ".blockout" is appended if omitted.' },
+        dir: { type: 'string', description: 'Parent directory when creating by name (use with name).' },
+        name: { type: 'string', description: 'Project name when creating by dir+name. ".blockout" is appended if omitted.' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'open_project',
+    description:
+      'Open an existing .blockout project folder, bypassing the GUI open dialog. Works from the Welcome screen. Returns { ok, path, projectName, shots } listing shot ids and names.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Absolute path to the .blockout project folder (or its project.json).' }
+      },
+      required: ['path'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'save_project',
+    description:
+      'Save the current project to disk using the same write path as File → Save, and clear the dirty flag. Optional path performs Save As. Returns { ok, path }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional Save As path. Defaults to the currently open project folder.' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'select_shot',
+    description:
+      'Switch the active shot the same way as clicking it in the shot list. Match shotId first, otherwise a case-insensitive name. Returns { ok, shotId, name }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shotId: { type: 'string', description: 'Shot id from get_state or open_project.' },
+        name: { type: 'string', description: 'Shot name (case-insensitive) if shotId is omitted.' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'export_shot',
+    description:
+      'Run the real Deliver export pipeline headlessly (no folder picker) and wait for completion. Defaults: includeVideo and includeDepth true, includeStills and includePrompt true. If outputDir is omitted, writes under <projectDir>/exports/<safe-shot-name>-<timestamp>. Returns absolute on-disk paths in files, videoPath, depthVideoPath, and promptPath.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shotId: { type: 'string', description: 'Optional shot id to export; defaults to the active shot.' },
+        name: { type: 'string', description: 'Optional shot name (case-insensitive) if shotId is omitted.' },
+        outputDir: { type: 'string', description: 'Optional absolute output directory.' },
+        includeVideo: { type: 'boolean', description: 'Export the clean motion-reference MP4 (default true).' },
+        includeDepth: { type: 'boolean', description: 'Export the depth-pass MP4 (default true).' },
+        includeNormal: { type: 'boolean', description: 'Export the normal-pass MP4 (default false).' },
+        includeStills: { type: 'boolean', description: 'Export stills and the top-down diagram (default true).' },
+        includePrompt: { type: 'boolean', description: 'Write prompt.txt (default true).' },
+        profileId: { type: 'string', description: 'Generator profile id, e.g. "seedance-2". Defaults to the project setting.' },
+        resolution: { type: 'string', enum: ['auto', '720p', '1080p'], description: 'Output resolution (default auto).' },
+        labels: { type: 'string', enum: ['on', 'stillsOnly', 'off'], description: 'Label burn-in (default stillsOnly).' }
+      },
+      additionalProperties: false
+    }
+  },
   {
     name: 'get_state',
     description:
@@ -509,18 +584,57 @@ async function callControl(action, params) {
     return { error: NOT_RUNNING }
   }
   try {
-    const res = await fetch(`http://127.0.0.1:${config.port}/rpc`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.token}`
-      },
-      body: JSON.stringify({ action, params: params ?? {} })
-    })
-    return { response: await res.json() }
-  } catch {
+    const timeoutMs = action === 'export_shot' ? 600_000 : action === 'screenshot' ? 120_000 : 30_000
+    const payload = JSON.stringify({ action, params: params ?? {} })
+    const response = await postRpc(config.port, config.token, payload, timeoutMs)
+    return { response }
+  } catch (err) {
+    if (err && typeof err === 'object' && 'name' in err && err.name === 'TimeoutError') {
+      return { error: `Timed out waiting for ${action}.` }
+    }
     return { error: NOT_RUNNING }
   }
+}
+
+function postRpc(port, token, payload, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: '/rpc',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Content-Length': Buffer.byteLength(payload)
+        }
+      },
+      (res) => {
+        let data = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => {
+          data += chunk
+        })
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(data))
+          } catch (err) {
+            reject(err)
+          }
+        })
+      }
+    )
+    req.setTimeout(timeoutMs, () => {
+      req.destroy()
+      const err = new Error('timeout')
+      err.name = 'TimeoutError'
+      reject(err)
+    })
+    req.on('error', reject)
+    req.write(payload)
+    req.end()
+  })
 }
 
 /* ---------------------------- JSON-RPC plumbing ------------------------- */

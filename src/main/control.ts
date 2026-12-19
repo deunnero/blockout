@@ -14,6 +14,7 @@ import http from 'http'
 import crypto from 'crypto'
 import { mkdir, writeFile, rm } from 'fs/promises'
 import { resolveConfigDir, resolveConfigPath } from '../shared/config-paths'
+import { timeoutForControlAction } from '../shared/project-paths'
 import { version as APP_VERSION } from '../../package.json'
 
 interface Pending {
@@ -29,9 +30,7 @@ const CONTROL_CAPABILITIES = ['health', 'rpc', 'set_reference', 'motion-handoff-
 
 // Per-action timeouts: rendering/exporting legitimately take longer.
 function timeoutForAction(action: string): number {
-  if (action === 'export_shot') return 600_000
-  if (action === 'screenshot') return 120_000
-  return 30_000
+  return timeoutForControlAction(action)
 }
 
 export async function startControlServer(getWindow: () => BrowserWindow | null): Promise<void> {
