@@ -24,6 +24,12 @@ export interface ExportOptions {
   passes: { clean: boolean; depth: boolean; normal: boolean }
   labels: 'on' | 'stillsOnly' | 'off'
   resolution?: ExportResolution
+  /** Absolute package directory. Defaults to the project's exports/ tree. */
+  outputDir?: string
+  /** Write stills + top-down diagram. Defaults to true (Deliver). */
+  includeStills?: boolean
+  /** Write prompt.txt. Defaults to true (Deliver). */
+  includePrompt?: boolean
 }
 
 export interface ExportResult {
@@ -260,13 +266,20 @@ export async function exportShot(opts: ExportOptions): Promise<ExportResult> {
   const { width, height } = exportDims(profile, shot.aspect, opts.resolution ?? 'auto')
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  const pkg = `${folder}/exports/${sanitize(scene.name)}/Shot-${sanitize(shot.name)}/export-${stamp}`
+  const pkg =
+    opts.outputDir?.trim() ||
+    `${folder}/exports/${sanitize(scene.name)}/Shot-${sanitize(shot.name)}/export-${stamp}`
 
   const passes: ('clean' | 'depth' | 'normal')[] = []
   if (opts.passes.clean) passes.push('clean')
   if (opts.passes.depth) passes.push('depth')
   if (opts.passes.normal) passes.push('normal')
-  const totalFrames = Math.max(1, Math.round(shot.duration * shot.fps)) * passes.length
+  const includeStills = opts.includeStills !== false
+  const includePrompt = opts.includePrompt !== false
+  if (passes.length === 0 && !includeStills) {
+    return { ok: false, error: 'Cannot export: enable a video pass or stills.' }
+  }
+  const totalFrames = Math.max(1, Math.round(shot.duration * shot.fps)) * Math.max(1, passes.length)
 
   s.setExportProgress({
     running: true,
@@ -303,38 +316,43 @@ export async function exportShot(opts: ExportOptions): Promise<ExportResult> {
       done += Math.max(1, Math.round(shot.duration * shot.fps))
     }
 
-    // --- Stills: every camera mark + first/last frame
-    s.setExportProgress({ label: 'Rendering stills…' })
     const { canvas, renderer } = getExportRenderer()
     canvas.width = width
     canvas.height = height
-    const stillLabels = opts.labels !== 'off'
-    const stillTimes: { name: string; t: number }[] = [
-      { name: 'first', t: 0 },
-      { name: 'last', t: Math.max(0, shot.duration - 1 / shot.fps) },
-      ...[...shot.camera.marks]
-        .sort((a, b) => a.time - b.time)
-        .map((m, i) => ({ name: `mark-${i + 1}`, t: m.time }))
-    ]
-    for (const { name, t } of stillTimes) {
-      if (isCancelled()) break
-      manager.renderFrameAt(renderer, t, width, height, 'clean', { showLabels: stillLabels })
-      const png = await canvasPng(canvas)
+
+    if (includeStills) {
+      // --- Stills: every camera mark + first/last frame
+      s.setExportProgress({ label: 'Rendering stills…' })
+      const stillLabels = opts.labels !== 'off'
+      const stillTimes: { name: string; t: number }[] = [
+        { name: 'first', t: 0 },
+        { name: 'last', t: Math.max(0, shot.duration - 1 / shot.fps) },
+        ...[...shot.camera.marks]
+          .sort((a, b) => a.time - b.time)
+          .map((m, i) => ({ name: `mark-${i + 1}`, t: m.time }))
+      ]
+      for (const { name, t } of stillTimes) {
+        if (isCancelled()) break
+        manager.renderFrameAt(renderer, t, width, height, 'clean', { showLabels: stillLabels })
+        const png = await canvasPng(canvas)
+        await window.blockout.exportWriteFile(
+          `${pkg}/stills/${sanitize(shot.name)}_${name}.png`,
+          png
+        )
+      }
+
+      // --- Top-down blocking diagram
+      manager.renderTopDown(renderer, 1600, 1600)
       await window.blockout.exportWriteFile(
-        `${pkg}/stills/${sanitize(shot.name)}_${name}.png`,
-        png
+        `${pkg}/stills/${sanitize(shot.name)}_topdown.png`,
+        await canvasPng(canvas)
       )
     }
 
-    // --- Top-down blocking diagram
-    manager.renderTopDown(renderer, 1600, 1600)
-    await window.blockout.exportWriteFile(
-      `${pkg}/stills/${sanitize(shot.name)}_topdown.png`,
-      await canvasPng(canvas)
-    )
-
     // --- Prompt, metadata, ComfyUI workflow
-    await window.blockout.exportWriteFile(`${pkg}/prompt.txt`, generatePrompt(scene, shot, profile) + '\n')
+    if (includePrompt) {
+      await window.blockout.exportWriteFile(`${pkg}/prompt.txt`, generatePrompt(scene, shot, profile) + '\n')
+    }
     await window.blockout.exportWriteFile(`${pkg}/metadata.json`, buildMetadata(scene, shot, profile))
     if (profile.refModes.includes('depthVideo') || profile.id.startsWith('wan') || profile.id.startsWith('ltx')) {
       const workflow = buildComfyWorkflow(profile, shot, `${sanitize(shot.name)}_depth.mp4`, generatePrompt(scene, shot, profile))
@@ -352,8 +370,8 @@ export async function exportShot(opts: ExportOptions): Promise<ExportResult> {
         `  *_reference.mp4   clean motion reference`,
         opts.passes.depth ? `  *_depth.mp4       depth pass (structure conditioning)` : null,
         opts.passes.normal ? `  *_normal.mp4      normal pass` : null,
-        `  stills/           frame at every camera mark + first/last + top-down blocking diagram`,
-        `  prompt.txt        copy-paste prompt tailored to ${profile.name}`,
+        includeStills ? `  stills/           frame at every camera mark + first/last + top-down blocking diagram` : null,
+        includePrompt ? `  prompt.txt        copy-paste prompt tailored to ${profile.name}` : null,
         `  metadata.json     machine-readable marks/lenses/timings`,
         ``
       ]
