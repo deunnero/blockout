@@ -109,7 +109,7 @@ claude mcp add blockout -- node /ABSOLUTE/PATH/TO/blockout/mcp/blockout-mcp.mjs
 | `save_project` | `path?` | Save the open project (optional Save As path); clears dirty state |
 | `select_shot` | `shotId?` / `name?` | Switch the active shot by id, or by case-insensitive name |
 | `export_shot` | `shotId?`, `name?`, `outputDir?`, `includeDepth?`, `includeVideo?`, `includeStills?`, `includePrompt?`, profile/format opts | Headless Deliver export; returns absolute file paths. Depth pass defaults on. |
-| `get_state` | — | Project/scene/shot summary incl. entity + mark listings (call first) |
+| `get_state` | — | Project/scene/shot summary incl. entity + mark listings and the current UI selection (`selectedEntityId` / `selectedEntityIds`; call first) |
 | `list_assets` | `category?` | The placeable asset catalog |
 | `add_entity` | `assetId, x, z, label?, rotationDeg?` | Place something |
 | `move_entity` | `entityId, x, z, y?, rotationDeg?` | Reposition an entity |
@@ -136,7 +136,7 @@ claude mcp add blockout -- node /ABSOLUTE/PATH/TO/blockout/mcp/blockout-mcp.mjs
 **Example (Claude Code):**
 
 1. Launch the app (`npm run dev`) so the control server comes up.
-2. `get_state` — see the current scene, entities, and marks.
+2. `get_state` — see the current scene, entities, marks, and which entities are selected.
 3. `add_entity` with `{ "assetId": "person.man", "x": 0, "z": -3, "label": "HERO" }`.
 4. `screenshot` — confirm the placement in the viewport.
 

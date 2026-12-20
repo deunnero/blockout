@@ -235,6 +235,9 @@ test('agent control server: HTTP rpc drives the app (the MCP path)', async () =>
   const state = await rpc('get_state')
   expect(state.ok).toBe(true)
   expect(state.data.project).toBeTruthy()
+  expect(state.data).toHaveProperty('selectedEntityId')
+  expect(Array.isArray(state.data.selectedEntityIds)).toBe(true)
+  expect(Array.isArray(state.data.selectedEntities)).toBe(true)
 
   const added = await rpc('add_entity', { assetId: 'person.woman', x: -5, z: -5, label: 'Agent Test' })
   expect(added.ok).toBe(true)
@@ -242,6 +245,13 @@ test('agent control server: HTTP rpc drives the app (the MCP path)', async () =>
   const placed = after.data.scene.entities.find((e: any) => e.id === added.data.entityId)
   expect(placed).toBeTruthy()
   expect(placed.label).toBe('Agent Test')
+  // add_entity selects the new entity in the editor, so get_state reports it.
+  expect(after.data.selectedEntityId).toBe(added.data.entityId)
+  expect(after.data.selectedEntityIds).toEqual([added.data.entityId])
+  expect(after.data.selectedEntities).toEqual([
+    expect.objectContaining({ id: added.data.entityId, label: 'Agent Test' })
+  ])
+  expect(after.data.selection).toEqual({ kind: 'entity', entityId: added.data.entityId })
 
   // Bad auth is rejected.
   const bad = await fetch(`http://127.0.0.1:${port}/rpc`, {

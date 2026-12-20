@@ -7,7 +7,7 @@
  * does is undoable, autosaved, and visible live.
  */
 
-import { useStore, currentProjectJson } from '../store'
+import { useStore, currentProjectJson, controlSelectionSnapshot } from '../store'
 import { ASSET_CATALOG, assetSpec } from '@engine/assets'
 import { createActorMark, createCameraMark } from '@engine/schema'
 import { newId } from '@engine/ids'
@@ -115,10 +115,15 @@ function summary(): unknown {
   const scene = s.scene()
   const shot = s.shot()
   const take = scene?.blocking.find((b) => b.id === shot?.blockingTakeId)
+  const selected = controlSelectionSnapshot(s.selection, scene?.entities ?? [])
   return {
     project: s.doc?.name ?? null,
     mode: s.mode,
     time: s.time,
+    selectedEntityId: selected.selectedEntityId,
+    selectedEntityIds: selected.selectedEntityIds,
+    selectedEntities: selected.selectedEntities,
+    selection: selected.selection,
     scene: scene
       ? {
           id: scene.id,

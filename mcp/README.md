@@ -93,7 +93,7 @@ No `env`, no headers, no URL — the bridge discovers the running app on its own
 | `save_project` | `path?` | Save the current project (optional Save As). Clears dirty state. |
 | `select_shot` | `shotId?` / `name?` | Switch the active shot by id or case-insensitive name. |
 | `export_shot` | `shotId?`, `name?`, `outputDir?`, `includeVideo?`, `includeDepth?`, `includeStills?`, `includePrompt?`, `profileId?`, `resolution?`, `labels?` | Run the Deliver export headlessly and wait. Depth defaults on. Returns absolute paths (`files`, `videoPath`, `depthVideoPath`, `promptPath`). |
-| `get_state` | — | **Call first.** Project / scene / active-shot summary: placed entities (id, asset, label, position) and the actor + camera marks on the timeline. |
+| `get_state` | — | **Call first.** Project / scene / active-shot summary: placed entities (id, asset, label, position), the actor + camera marks on the timeline, and the current editor selection (`selectedEntityId`, `selectedEntityIds`, `selectedEntities`). Empty selection reports `null` / `[]`. |
 | `list_assets` | `category?` | The placeable asset catalog (people, animals, vehicles, furniture, environment kits, primitives). Filter by category. |
 | `add_entity` | `assetId, x, z, label?, rotationDeg?` | Place an entity on the ground. Returns the new id. |
 | `move_entity` | `entityId, x, z, y?, rotationDeg?` | Reposition an entity; omitted fields unchanged. |
@@ -140,7 +140,7 @@ create_project { "path": "/tmp/MyFilm.blockout" }
 
 // 1. Orient — always start here once a project is open.
 get_state {}
-// → { project, scene: { entities: [], marks: [] }, shot: {...} }
+// → { project, selectedEntityId: null, selectedEntityIds: [], scene: { entities: [], marks: [] }, shot: {...} }
 
 // 2. Set the stage.
 add_entity { "assetId": "env.downtown", "x": 0, "z": 0 }
