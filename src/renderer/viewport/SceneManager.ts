@@ -32,6 +32,17 @@ import type { Entity, LightingPresetId, Scene as DocScene, Shot } from '@engine/
 import { useStore, selectedEntityIds } from '../store'
 import { on } from '../bus'
 import { buildAsset, markMesh, labelSprite, type BuiltAsset } from './builders'
+import {
+  applyFlyKeyDown,
+  applyFlyKeyUp,
+  clearFlyHeld,
+  createFlyState,
+  isTypingTarget,
+  resetFlyVelocity,
+  shouldHandleFlyKey,
+  stepFlyMove,
+  type FlyState
+} from './fly-camera'
 
 const RAD2DEG = 180 / Math.PI
 
@@ -174,6 +185,10 @@ export class SceneManager {
   private recCursor = new THREE.Vector3()
   private recPrevFrame = 0
   private savedOrbitSpeeds: { rotate: number; pan: number; zoom: number } | null = null
+  /** Held WASD/QE fly keys + smoothed velocity for the editor camera. */
+  private fly: FlyState = createFlyState()
+  private flyLook = new THREE.Vector3()
+  private flyRight = new THREE.Vector3()
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -274,6 +289,8 @@ export class SceneManager {
     canvas.addEventListener('pointermove', this.onPointerMove)
     canvas.addEventListener('wheel', this.onWheel, { passive: false })
     window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('keyup', this.onFlyKeyUp)
+    window.addEventListener('blur', this.onFlyBlur)
 
     // Store subscriptions: rebuild world on doc/scene/shot change.
     this.unsubscribers.push(
@@ -332,6 +349,8 @@ export class SceneManager {
     this.canvas.removeEventListener('pointermove', this.onPointerMove)
     this.canvas.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('keydown', this.onKeyDown)
+    window.removeEventListener('keyup', this.onFlyKeyUp)
+    window.removeEventListener('blur', this.onFlyBlur)
     this.controls.dispose()
     this.transform.dispose()
     this.viewHelper?.dispose()
@@ -957,7 +976,49 @@ export class SceneManager {
     if (!this.transform.dragging && !e.shiftKey) s.setSelection(null)
   }
 
+  private onFlyKeyDown = (e: KeyboardEvent): void => {
+    if (!shouldHandleFlyKey(e, document.activeElement)) return
+    if (applyFlyKeyDown(this.fly, e)) e.preventDefault()
+  }
+
+  private onFlyKeyUp = (e: KeyboardEvent): void => {
+    applyFlyKeyUp(this.fly, e)
+  }
+
+  private onFlyBlur = (): void => {
+    clearFlyHeld(this.fly)
+    resetFlyVelocity(this.fly)
+  }
+
+  /**
+   * Translate the free camera and its orbit target together so mouse
+   * orbiting after a WASD fly keeps the same look-at offset.
+   */
+  private applyFlyCamera(dt: number, lookThrough: boolean, mode: string): void {
+    const blocked =
+      lookThrough ||
+      mode === 'deliver' ||
+      this.transform.dragging ||
+      isTypingTarget(document.activeElement)
+    if (blocked) {
+      resetFlyVelocity(this.fly)
+      return
+    }
+    this.freeCam.updateMatrixWorld()
+    this.freeCam.getWorldDirection(this.flyLook)
+    this.flyRight.setFromMatrixColumn(this.freeCam.matrixWorld, 0)
+    const delta = stepFlyMove(this.fly, this.flyLook, this.flyRight, dt)
+    if (delta.x === 0 && delta.y === 0 && delta.z === 0) return
+    this.freeCam.position.x += delta.x
+    this.freeCam.position.y += delta.y
+    this.freeCam.position.z += delta.z
+    this.controls.target.x += delta.x
+    this.controls.target.y += delta.y
+    this.controls.target.z += delta.z
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    this.onFlyKeyDown(e)
     const inField =
       document.activeElement instanceof HTMLInputElement ||
       document.activeElement instanceof HTMLTextAreaElement
@@ -2134,6 +2195,9 @@ export class SceneManager {
       s.setTime(t)
     }
     this.applyTime(s.time)
+    // Fly before OrbitControls.update() so the controls re-read the new
+    // camera/target pair instead of snapping back to the previous orbit.
+    this.applyFlyCamera(dt, s.lookThrough, s.mode)
     this.controls.update()
     if (this.viewHelper?.animating) this.viewHelper.update(dt)
 
