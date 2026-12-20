@@ -78,6 +78,72 @@ test.afterAll(async () => {
   await app?.close()
 })
 
+test('get_state reports the current editor entity selection', async () => {
+  const empty = await rpc<{
+    selectedEntityId: string | null
+    selectedEntityIds: string[]
+    selectedEntities: { id: string; label: string | null }[]
+    selection: unknown
+  }>('get_state')
+  expect(empty.ok).toBe(true)
+  expect(empty.data?.selectedEntityId).toBeNull()
+  expect(empty.data?.selectedEntityIds).toEqual([])
+  expect(empty.data?.selectedEntities).toEqual([])
+  expect(empty.data?.selection).toBeNull()
+
+  const a = await rpc<{ entityId: string }>('add_entity', {
+    assetId: 'person.man',
+    x: -2,
+    z: -1,
+    label: 'LEAD'
+  })
+  const b = await rpc<{ entityId: string }>('add_entity', {
+    assetId: 'person.woman',
+    x: 2,
+    z: -1,
+    label: 'PARTNER'
+  })
+  expect(a.ok && b.ok).toBe(true)
+
+  // add_entity leaves the newest entity selected.
+  const single = await rpc<{
+    selectedEntityId: string | null
+    selectedEntityIds: string[]
+    selectedEntities: { id: string; name: string; label: string | null }[]
+    selection: { kind: string; entityId?: string }
+  }>('get_state')
+  expect(single.data?.selectedEntityId).toBe(b.data!.entityId)
+  expect(single.data?.selectedEntityIds).toEqual([b.data!.entityId])
+  expect(single.data?.selectedEntities[0]).toMatchObject({
+    id: b.data!.entityId,
+    label: 'PARTNER'
+  })
+  expect(single.data?.selection).toEqual({ kind: 'entity', entityId: b.data!.entityId })
+
+  await page.evaluate(
+    ({ ids }: { ids: string[] }) => {
+      const w = window as unknown as {
+        __blockout: { store: { getState: () => { setSelection: (s: unknown) => void } } }
+      }
+      w.__blockout.store.getState().setSelection({ kind: 'entities', entityIds: ids })
+    },
+    { ids: [a.data!.entityId, b.data!.entityId] }
+  )
+  const multi = await rpc<{ selectedEntityId: string | null; selectedEntityIds: string[] }>('get_state')
+  expect(multi.data?.selectedEntityId).toBeNull()
+  expect(multi.data?.selectedEntityIds).toEqual([a.data!.entityId, b.data!.entityId])
+
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __blockout: { store: { getState: () => { setSelection: (s: unknown) => void } } }
+    }
+    w.__blockout.store.getState().setSelection(null)
+  })
+  const cleared = await rpc<{ selectedEntityId: string | null; selectedEntityIds: string[] }>('get_state')
+  expect(cleared.data?.selectedEntityId).toBeNull()
+  expect(cleared.data?.selectedEntityIds).toEqual([])
+})
+
 test('list_choreography_options exposes the vocabulary', async () => {
   const body = await rpc<{ kinds: string[]; styles: Record<string, unknown[]>; formations: unknown[]; endings: Record<string, unknown[]> }>(
     'list_choreography_options'

@@ -42,6 +42,52 @@ export function selectedEntityIds(sel: Selection): string[] {
   return []
 }
 
+/** Compact entity row included in the agent `get_state` selection summary. */
+export interface SelectedEntitySummary {
+  id: string
+  name: string
+  assetId: string
+  label: string | null
+}
+
+/**
+ * Agent-facing snapshot of the editor's current UI selection.
+ * `selectedEntityId` is set only when exactly one entity is selected;
+ * multi-select and non-entity picks (camera, scan, marks) report `null` / `[]`.
+ */
+export interface ControlSelectionSnapshot {
+  selectedEntityId: string | null
+  selectedEntityIds: string[]
+  selectedEntities: SelectedEntitySummary[]
+  selection: Selection
+}
+
+export function controlSelectionSnapshot(
+  sel: Selection,
+  entities: readonly Pick<Entity, 'id' | 'name' | 'assetId' | 'label'>[]
+): ControlSelectionSnapshot {
+  const ids = selectedEntityIds(sel)
+  const byId = new Map(entities.map((e) => [e.id, e]))
+  const selectedEntities: SelectedEntitySummary[] = []
+  for (const id of ids) {
+    const e = byId.get(id)
+    if (!e) continue
+    selectedEntities.push({
+      id: e.id,
+      name: e.name,
+      assetId: e.assetId,
+      label: e.label?.text ?? null
+    })
+  }
+  const liveIds = selectedEntities.map((e) => e.id)
+  return {
+    selectedEntityId: liveIds.length === 1 ? (liveIds[0] ?? null) : null,
+    selectedEntityIds: liveIds,
+    selectedEntities,
+    selection: sel
+  }
+}
+
 export interface Toast {
   id: string
   text: string

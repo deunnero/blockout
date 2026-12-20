@@ -120,7 +120,7 @@ const TOOLS = [
   {
     name: 'get_state',
     description:
-      'Call FIRST. Returns a summary of the current project, scene, and active shot: the placed entities (id, asset, label, position) and the choreography marks on the timeline (actor + camera). Coordinates are in meters, +X is right, -Z is forward/away from the default camera; heading 0 faces -Z; rotationDeg is clockwise seen from above.',
+      'Call FIRST. Returns a summary of the current project, scene, and active shot: the placed entities (id, asset, label, position), the choreography marks on the timeline (actor + camera), and the editor UI selection (selectedEntityId, selectedEntityIds, selectedEntities, and the raw selection kind). selectedEntityId is null and selectedEntityIds is [] when nothing — or a non-entity such as the camera — is selected. Coordinates are in meters, +X is right, -Z is forward/away from the default camera; heading 0 faces -Z; rotationDeg is clockwise seen from above.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
