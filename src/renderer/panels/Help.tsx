@@ -355,6 +355,17 @@ const TASKS: { area: string; items: Task[] }[] = [
         )
       },
       {
+        q: 'How do I move around the 3D view?',
+        a: (
+          <>
+            Drag to orbit, right-drag or middle-drag to pan, and scroll to zoom. Hold <Kbd>W</Kbd>{' '}
+            <Kbd>A</Kbd> <Kbd>S</Kbd> <Kbd>D</Kbd> to fly forward / left / back / right,{' '}
+            <Kbd>Q</Kbd> / <Kbd>E</Kbd> to drop or rise, and <Kbd>Shift</Kbd> to go faster. The
+            orbit target travels with you, so orbiting afterwards stays put.
+          </>
+        )
+      },
+      {
         q: 'How do I fly the camera like an operator?',
         a: (
           <>
@@ -510,6 +521,9 @@ const SHORTCUTS: [string, string][] = [
   ['Space', 'Play / pause the shot'],
   ['M', 'Drop marks for the selection (click the floor)'],
   ['C', 'Look through the shot camera'],
+  ['W / A / S / D', 'Fly the editor camera forward / left / back / right'],
+  ['Q / E', 'Fly the editor camera down / up'],
+  ['Shift', 'Speed boost while flying the editor camera'],
   ['G / R', 'Gizmo: move / rotate'],
   ['⇧-click', 'Multi-select entities, or marks on the timeline'],
   [`${MOD}A / ⇧${MOD}A`, 'Select all marks in the shot / in the current lane'],
